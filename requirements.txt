@@ -1,0 +1,11 @@
+numpy
+pandas
+pyarrow
+requests
+sgp4
+skyfield
+astropy
+scikit-learn
+torch
+matplotlib
+pytest

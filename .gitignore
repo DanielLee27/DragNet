@@ -1,0 +1,19 @@
+# Raw and processed data are re-downloadable / re-buildable (see README)
+data/
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.ipynb_checkpoints/
+
+# Secrets (Space-Track / ESA credentials)
+.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

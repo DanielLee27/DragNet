@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dragnet"
+version = "0.1.0"
+description = "DragNet: a calibrated neural correction to SGP4 along-track error, driven by space weather"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "requests",
+    "sgp4",
+    "skyfield",
+    "astropy",
+    "scikit-learn",
+    "torch",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "network: test needs internet access (deselect with -m 'not network')",
+]

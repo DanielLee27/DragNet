@@ -47,6 +47,15 @@ Format: what was chosen / what was rejected / why.
 33. **Only along-track is modelled** for now. Network: 2 × 64 units, SiLU, Adam 1e-3, early stopping on validation NLL.
 34. **Storm = Kp max ≥ 5 in the forecast window**; Kp ≥ 7 counts reported separately.
 
+## Level 2 (added 2026-12-01, second session)
+
+35. **Hand-written RK4 in PyTorch**, fixed step. Rejected `torchdiffeq`: one more dependency and a black box, and RK4 is something Daniel can explain line by line.
+36. **float64 throughout the integrator.** Drag moves the satellite by metres on a 7000 km orbit; float32 would lose it.
+37. **Baseline density is a simple exponential profile** (1e-12 kg/m^3 at 450 km, 60 km scale height), a placeholder. Rejected adding NRLMSIS (`pymsis`) now: a new dependency to verify, and the twin experiment does not need it. **REVIEW** when moving to real data.
+38. **Correction is rho_model x exp(f_NN(Ap, F10.7))**, last layer initialised to zero so training starts from "no correction". Altitude is not an input yet, because every twin arc flies the same orbit and its effect could not be identified.
+39. **Twin experiment only; no fit to real precise orbits.** Gravity here is two-body + J2, and the neglected gravity terms are 100 to 1000 times larger than drag, so a real fit would learn gravity errors and call them density. **REVIEW:** the next step for Level 2 is a proper gravity field, which is a sizeable task.
+40. **Study guide is a single HTML file** (`STUDY_GUIDE.html`), so formulas and code read well in any browser with no tools.
+
 ## Known breach of the brief's rules
 
 **The synthetic test block was looked at during development.** About six times, and four modelling changes followed (generator noise rebalance, the drag-aware target scale, ratio features with clipping, dropping orbit-shape inputs). Three were then checked on test-free rehearsal splits; the altitude factor in item 27 was not. The synthetic test numbers are therefore not a clean held-out result. **The real-data test block has not been touched**, and the rule "never tune on the test period" must hold for it from the start.

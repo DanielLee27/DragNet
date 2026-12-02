@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DragNet Study Guide</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --ink: #1d2433; --soft: #5a6375; --rule: #dcd8ce;
+    --code-bg: #f1eee6; --accent: #1f4fbf; --note-bg: #eef3ff; --warn-bg: #fff4e0; --warn: #9a5b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161f; --ink: #e6e9f0; --soft: #9aa3b5; --rule: #2c3445;
+      --code-bg: #1b2130; --accent: #8fb0ff; --note-bg: #18233d; --warn-bg: #33270f; --warn: #f0b860;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.65 Georgia, "Iowan Old Style", "Times New Roman", serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1.1rem 6rem; }
+  h1, h2, h3, nav, table, .tag { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 .4rem; }
+  h2 { font-size: 1.5rem; margin: 3.2rem 0 .6rem; padding-top: 1.2rem; border-top: 2px solid var(--rule); }
+  h3 { font-size: 1.08rem; margin: 1.9rem 0 .4rem; }
+  p, ul, ol { margin: .7rem 0; }
+  li { margin: .25rem 0; }
+  a { color: var(--accent); }
+  .lead { color: var(--soft); font-size: 1.08rem; }
+  code { font: .88em/1.5 Consolas, "Cascadia Mono", Menlo, monospace; background: var(--code-bg);
+         padding: .08em .3em; border-radius: 3px; }
+  pre { background: var(--code-bg); padding: .9rem 1rem; border-radius: 6px; overflow-x: auto;
+        border-left: 3px solid var(--accent); margin: 1rem 0; }
+  pre code { background: none; padding: 0; font-size: .82rem; }
+  .file { font: 600 .78rem "Segoe UI", system-ui, sans-serif; color: var(--soft); margin: 1.2rem 0 -.7rem;
+          letter-spacing: .03em; }
+  .eq { font: 1.05rem/1.9 "Cambria Math", Cambria, Georgia, serif; text-align: center; margin: 1rem 0;
+        overflow-x: auto; white-space: nowrap; }
+  .note, .warn { padding: .7rem 1rem; border-radius: 6px; margin: 1.1rem 0; }
+  .note { background: var(--note-bg); }
+  .warn { background: var(--warn-bg); }
+  .warn strong { color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; margin: 1rem 0; }
+  th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th { color: var(--soft); font-weight: 600; }
+  .scroll { overflow-x: auto; }
+  nav { background: var(--code-bg); border-radius: 6px; padding: 1rem 1.2rem; font-size: .93rem; }
+  nav ol { margin: 0; padding-left: 1.4rem; columns: 2; column-gap: 2rem; }
+  @media (max-width: 34rem) { nav ol { columns: 1; } }
+  dl dt { font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; margin-top: .7rem; }
+  dl dd { margin: 0 0 0 1rem; }
+  details { margin: .5rem 0; }
+  summary { cursor: pointer; font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>DragNet Study Guide</h1>
+<p class="lead">Everything in this project, explained from the ground up: the ideas first, then the actual code
+line by line. Written for someone who knows differential equations well and is still getting comfortable with code.</p>
+
+<div class="warn"><strong>Keep in mind while reading.</strong> All modelling results so far come from
+<em>synthetic</em> orbit errors (real space weather, simulated errors). The frame and orbit code has been checked on
+real satellite data; the network has not been trained on real data yet.</div>
+
+<nav>
+<ol>
+  <li><a href="#big">The big picture</a></li>
+  <li><a href="#python">The Python you need</a></li>
+  <li><a href="#sw">Space weather</a></li>
+  <li><a href="#tle">TLEs and SGP4</a></li>
+  <li><a href="#time">Time scales and precise orbits</a></li>
+  <li><a href="#frames">Frames and RTN</a></li>
+  <li><a href="#dataset">The error dataset</a></li>
+  <li><a href="#splits">Splits and leakage</a></li>
+  <li><a href="#baselines">Baselines</a></li>
+  <li><a href="#nn">Neural networks from zero</a></li>
+  <li><a href="#scaling">Preparing inputs and targets</a></li>
+  <li><a href="#nll">Gaussian NLL</a></li>
+  <li><a href="#train">The network and the training loop</a></li>
+  <li><a href="#calib">Calibration</a></li>
+  <li><a href="#eval">Reading the results</a></li>
+  <li><a href="#level2">Level 2: a network inside the ODE</a></li>
+  <li><a href="#glossary">Glossary</a></li>
+  <li><a href="#check">Self-check questions</a></li>
+</ol>
+</nav>
+
+<!-- ====================================================================== -->
+<h2 id="big">1. The big picture</h2>
+
+<p>The public prediction of where a satellite will be comes from a <strong>TLE</strong> (a short text record of its
+orbit) pushed forward in time by a formula called <strong>SGP4</strong>. The prediction drifts away from reality,
+mostly <em>along the orbit track</em>, because air drag depends on the state of the upper atmosphere, and the
+atmosphere changes with the Sun's activity. SGP4 does not know about that.</p>
+
+<p>DragNet's idea: keep SGP4, and train a small neural network to predict <em>how wrong SGP4 will be</em> and
+<em>how sure it is about that</em>, using space-weather measurements as input.</p>
+
+<div class="eq">corrected position = SGP4 position − predicted error</div>
+
+<p>The whole project is a pipeline. Each box is one file in <code>src/dragnet/</code>:</p>
+
+<div class="scroll"><table>
+<tr><th>Step</th><th>File</th><th>What comes out</th></tr>
+<tr><td>Space weather</td><td><code>spaceweather.py</code></td><td>Table of F10.7, Ap, Kp over time</td></tr>
+<tr><td>SGP4 prediction</td><td><code>tle.py</code></td><td>Predicted position at any time</td></tr>
+<tr><td>True position</td><td><code>precise_orbits.py</code></td><td>GPS-measured position at any time</td></tr>
+<tr><td>Same coordinates</td><td><code>frames.py</code></td><td>Both in one frame; error split into radial / along-track / cross-track</td></tr>
+<tr><td>Error dataset</td><td><code>build_dataset.py</code> (real), <code>synthetic.py</code> (stand-in)</td><td>One row per prediction: inputs and the error SGP4 made</td></tr>
+<tr><td>Fair splitting</td><td><code>splits.py</code></td><td>Train / validation / test blocks by time</td></tr>
+<tr><td>Simple competitors</td><td><code>baselines.py</code></td><td>Three baselines to beat</td></tr>
+<tr><td>The network</td><td><code>model.py</code>, <code>train.py</code></td><td>Predicted error and its uncertainty</td></tr>
+<tr><td>Honest uncertainty</td><td><code>calibrate.py</code></td><td>Checked and adjusted uncertainty; warning flag</td></tr>
+<tr><td>Scoring</td><td><code>evaluate.py</code></td><td>Tables and figures</td></tr>
+<tr><td>Level 2</td><td><code>propagator.py</code>, <code>neural_drag.py</code></td><td>A network inside the equations of motion</td></tr>
+</table></div>
+
+<p>One convention runs through everything, set in <code>schema.py</code>:</p>
+<div class="eq">error = SGP4 position − true position</div>
+<p>So a <em>negative</em> along-track error means the real satellite is <em>ahead</em> of SGP4. That is what stronger
+drag than expected produces: the satellite sinks slightly, a lower orbit is faster, and it pulls ahead.</p>
+
+<!-- ====================================================================== -->
+<h2 id="python">2. The Python you need to read this code</h2>
+
+<p>Four kinds of object carry almost all the data. If you recognise them, the code reads much more easily.</p>
+
+<dl>
+<dt>NumPy array (<code>np.ndarray</code>)</dt>
+<dd>A grid of numbers. Its <em>shape</em> says how big: <code>(n, 3)</code> means n rows of 3 numbers, for example n
+position vectors. Arithmetic acts on every element at once: <code>r * 2</code> doubles all of them, with no loop.</dd>
+<dt>pandas DataFrame (<code>pd.DataFrame</code>)</dt>
+<dd>A table with named columns, like a spreadsheet. <code>data["horizon_h"]</code> picks a column.
+<code>data[data["kp_max"] &gt;= 5]</code> keeps the rows where the condition is true.
+<code>data.groupby("horizon_h")</code> splits the table into one group per horizon.</dd>
+<dt>PyTorch tensor (<code>torch.Tensor</code>)</dt>
+<dd>Like a NumPy array, with one extra ability: PyTorch remembers every operation done to it, so it can compute
+derivatives automatically. That ability is what makes training possible.</dd>
+<dt>Class</dt>
+<dd>A bundle of data plus the functions that work on it. <code>scaler = FeatureScaler()</code> creates one;
+<code>scaler.fit(train)</code> calls a function belonging to it. Inside the class, <code>self</code> means "this
+particular object".</dd>
+</dl>
+
+<h3>Syntax that appears often</h3>
+<div class="scroll"><table>
+<tr><th>You see</th><th>It means</th></tr>
+<tr><td><code>def f(x: float) -&gt; float:</code></td><td>Define a function. The <code>: float</code> and <code>-&gt; float</code> are notes for the reader about types; Python does not enforce them.</td></tr>
+<tr><td><code>r[..., 0]</code></td><td>The first component along the last axis (the x of every vector), whatever the other dimensions are.</td></tr>
+<tr><td><code>axis=-1</code> / <code>dim=-1</code></td><td>"Along the last axis", i.e. across the 3 components of each vector.</td></tr>
+<tr><td><code>[h for h in rows["horizon_h"]]</code></td><td>A list built by looping, written in one line.</td></tr>
+<tr><td><code>{name: value for ...}</code></td><td>A dictionary (lookup table) built the same way.</td></tr>
+<tr><td><code>f"{x:.3f}"</code></td><td>A string with the value of <code>x</code> inserted, 3 decimals.</td></tr>
+<tr><td><code>a @ b</code></td><td>Matrix product (or dot product for vectors).</td></tr>
+<tr><td><code>if __name__ == "__main__":</code></td><td>"Only run this part when the file is started directly", e.g. with <code>python -m dragnet.train</code>.</td></tr>
+</table></div>
+
+<!-- ====================================================================== -->
+<h2 id="sw">3. Space weather</h2>
+
+<p>The air at 450 km is extremely thin, and how thin depends on how much energy the Sun is putting into it. Two
+channels matter:</p>
+<ul>
+  <li><strong>F10.7</strong>: the Sun's radio brightness at 10.7 cm wavelength, measured once a day. It tracks the
+  extreme-ultraviolet light that heats the upper atmosphere. Around 70 at solar minimum, above 200 at maximum.
+  <strong>F10.7 81-day average</strong> is the same thing smoothed, representing the slow background level.</li>
+  <li><strong>Kp and Ap</strong>: how disturbed the Earth's magnetic field is, every 3 hours. Disturbances
+  (geomagnetic storms) dump energy into the polar atmosphere within hours. Kp runs 0 to 9 on a roughly logarithmic
+  scale; Ap is the same information on a linear scale (0 to 400). Kp of 5 or more counts as a storm.</li>
+</ul>
+
+<p>When the atmosphere is heated it expands upward, so the density at a fixed height rises, and drag rises with it.</p>
+
+<h3>The code: summarising a time window</h3>
+<p>The model does not get the full time series. It gets a few summary numbers over the forecast window. This
+function produces them:</p>
+
+<div class="file">src/dragnet/spaceweather.py</div>
+<pre><code>start = pd.Timestamp(start)
+end = max(pd.Timestamp(end), start)
+first = start.floor("3h")
+last = max(first, (end - pd.Timedelta(1, "ns")).floor("3h"))
+window = sw.loc[first:last]
+...
+kp_max = float(window["kp"].max())
+return {
+    "ap_mean": float(window["ap"].mean()),
+    "ap_max": float(window["ap"].max()),
+    "kp_max": kp_max,
+    ...
+    "storm": float(kp_max &gt;= STORM_KP),
+}</code></pre>
+<ul>
+  <li><code>start.floor("3h")</code> rounds down to the start of the 3-hour interval containing <code>start</code>,
+  because the table is indexed by interval start times.</li>
+  <li><code>sw.loc[first:last]</code> selects all table rows between those two times.</li>
+  <li>Subtracting one nanosecond from <code>end</code> stops an interval that <em>begins</em> exactly at the end of
+  the window from being counted.</li>
+  <li><code>window["ap"].mean()</code> averages the Ap column over the selected rows.</li>
+  <li><code>kp_max &gt;= STORM_KP</code> is true or false; <code>float()</code> turns that into 1.0 or 0.0.</li>
+</ul>
+
+<div class="note">Two traps in the raw file, both handled in <code>load_daily</code> and <code>load_3hourly</code>:
+Kp is stored multiplied by 10 (so 43 means 4.3), and the file contains <em>predicted</em> values years into the
+future, which must be dropped.</div>
+
+<!-- ====================================================================== -->
+<h2 id="tle">4. TLEs and SGP4</h2>
+
+<p>A TLE is two lines of text holding six orbital elements, an epoch (the time they refer to), and a drag term
+called <strong>B*</strong>. The elements are <em>mean</em> elements: they are averaged in the particular way the
+SGP4 theory defines. That is why a TLE must be propagated with SGP4 and nothing else.</p>
+
+<p>B* is not measured physics. It is whatever number made SGP4 fit the tracking data over the few days before the
+epoch. So it quietly encodes the atmospheric density of <em>those</em> days. If the atmosphere then changes, the
+prediction goes wrong. This is the central insight used later for the features.</p>
+
+<h3>The code: altitude from mean motion</h3>
+<div class="file">src/dragnet/tle.py</div>
+<pre><code>n_rad_s = mean_motion_rev_day * 2.0 * np.pi / 86400.0
+semi_major_axis_km = (MU_KM3_S2 / n_rad_s**2) ** (1.0 / 3.0)
+return float(semi_major_axis_km - EARTH_RADIUS_KM)</code></pre>
+<p>Kepler's third law, n²a³ = μ, solved for a. Line 1 converts revolutions per day into radians per second (one
+revolution is 2π radians; a day is 86400 s). Line 2 is a = (μ/n²)<sup>1/3</sup>. Line 3 subtracts the Earth's
+radius. <code>**</code> is "to the power of".</p>
+
+<h3>The code: running SGP4</h3>
+<pre><code>t = to_astropy_utc(times_utc)
+epoch = to_astropy_utc(tle.epoch)
+elapsed_days = np.atleast_1d((t - epoch).to_value(u.day))
+
+jd_whole = np.full(elapsed_days.shape, tle.satrec.jdsatepoch)
+jd_fraction = tle.satrec.jdsatepochF + elapsed_days
+
+error_code, r, v = tle.satrec.sgp4_array(jd_whole, jd_fraction)
+failed = error_code != 0
+r[failed] = np.nan
+v[failed] = np.nan
+return r, v</code></pre>
+<ul>
+  <li>The first three lines compute the time elapsed since the TLE epoch. Using <code>astropy</code> for the
+  subtraction means leap seconds are counted. A test shows that ignoring one leap second gives a 7.6 km error.</li>
+  <li>The <code>sgp4</code> library wants a date in two parts. Giving it "epoch + elapsed" hands it exactly our
+  elapsed time.</li>
+  <li><code>sgp4_array</code> does the propagation for all times at once and returns positions <code>r</code> and
+  velocities <code>v</code> in the <strong>TEME</strong> frame, in km and km/s.</li>
+  <li>Where SGP4 reports a failure, the result is replaced by <code>NaN</code> ("not a number") so that it cannot be
+  mistaken for a real position later.</li>
+</ul>
+
+<!-- ====================================================================== -->
+<h2 id="time">5. Time scales and precise orbits</h2>
+
+<h3>Three clocks</h3>
+<div class="scroll"><table>
+<tr><th>Scale</th><th>What it is</th><th>Relation</th></tr>
+<tr><td><strong>TAI</strong></td><td>Atomic time, perfectly uniform</td><td>Reference</td></tr>
+<tr><td><strong>GPS</strong></td><td>Atomic time used by GPS</td><td>TAI − 19 s, always</td></tr>
+<tr><td><strong>UTC</strong></td><td>Civil time; occasionally inserts a leap second to stay in step with the Earth's rotation</td><td>TAI − 37 s today; GPS is 18 s ahead of UTC</td></tr>
+<tr><td><strong>UT1</strong></td><td>Time defined by the Earth's actual rotation angle</td><td>Within 0.9 s of UTC; looked up in tables</td></tr>
+</table></div>
+<p>A satellite moves 7.6 km every second. TLE epochs are in UTC; precise-orbit files are in GPS time. Mixing them
+up gives 18 s × 7.6 km/s = <strong>137 km</strong> of fake along-track error. The code converts explicitly
+(<code>utc_to_native</code> in <code>precise_orbits.py</code>).</p>
+
+<h3>Precise orbits</h3>
+<p>Swarm and GRACE-FO carry GPS receivers. Processing centres compute their positions to centimetres and publish
+them in <strong>SP3</strong> files: a list of times and positions every 10 or 30 seconds, in the Earth-fixed frame.
+These are the ground truth. We never use later TLEs as truth, because TLEs are themselves SGP4 fits: comparing SGP4
+with SGP4 would be circular.</p>
+
+<h3>The code: Lagrange interpolation</h3>
+<p>We need the true position at arbitrary times, not only at the file's 10-second marks. Through any n points there
+is exactly one polynomial of degree n−1. Lagrange's formula writes it as a weighted sum of the known values:</p>
+<div class="eq">p(x) = Σ<sub>j</sub> L<sub>j</sub>(x) · y<sub>j</sub>,&nbsp;&nbsp;&nbsp;
+L<sub>j</sub>(x) = Π<sub>m≠j</sub> (x − x<sub>m</sub>) / (x<sub>j</sub> − x<sub>m</sub>)</div>
+<p>Each weight L<sub>j</sub> equals 1 at its own point and 0 at all the others.</p>
+
+<div class="file">src/dragnet/precise_orbits.py</div>
+<pre><code>for j in range(n):
+    for m in range(n):
+        if m != j:
+            value_weights[j] *= (x - nodes[m]) / (nodes[j] - nodes[m])</code></pre>
+<p>This is the product formula written as two loops: for each weight j, multiply together the factors for every
+other point m. <code>*=</code> means "multiply the existing value by". Then, in <code>interpolate</code>:</p>
+<pre><code>weights, slope_weights = lagrange_weights(node_s[window] - t, 0.0)
+pos[k] = weights @ orbit.pos_km[window]
+vel[k] = slope_weights @ orbit.pos_km[window]</code></pre>
+<p><code>window</code> picks the 10 nearest points. <code>weights @ positions</code> is the weighted sum. The
+velocity comes from the <em>derivative</em> of the same polynomial, so no separate velocity data is needed. Times
+outside the data, or next to a gap, are left as <code>NaN</code>: the code never extrapolates.</p>
+
+<!-- ====================================================================== -->
+<h2 id="frames">6. Frames and RTN</h2>
+
+<h3>Three coordinate frames</h3>
+<ul>
+  <li><strong>TEME</strong>: what SGP4 outputs. Nearly inertial (non-rotating).</li>
+  <li><strong>GCRS</strong>: the standard inertial frame, fixed relative to distant stars.</li>
+  <li><strong>ITRS</strong>: fixed to the Earth and rotating with it. SP3 files use this.</li>
+</ul>
+<p>To subtract two positions they must be in the same frame at the same instant. Going between ITRS and the inertial
+frames is essentially a rotation about the z axis by the angle the Earth has turned, which requires UT1. The
+<code>astropy</code> library does this, and its result is tested against a published reference case to 0.5 m.</p>
+
+<div class="warn"><strong>The velocity trap.</strong> "Velocity in ITRS" is velocity as seen from the rotating
+Earth. It differs from the inertial velocity by <strong>ω × r</strong>, about 0.5 km/s. The orbit plane is fixed in
+inertial space, so anything built from the orbit plane must use inertial velocity.</div>
+
+<h3>RTN: describing an error in the satellite's own directions</h3>
+<p>An error vector in x, y, z tells you little. Split along the satellite's own directions it becomes meaningful:</p>
+<ul>
+  <li><strong>R, radial</strong>: straight up, away from the Earth's centre.</li>
+  <li><strong>N, normal (cross-track)</strong>: perpendicular to the orbit plane.</li>
+  <li><strong>T, transverse (along-track)</strong>: in the plane, in the direction of travel.</li>
+</ul>
+
+<div class="file">src/dragnet/frames.py</div>
+<pre><code>r_hat = r / np.linalg.norm(r, axis=-1, keepdims=True)
+h = np.cross(r, v)  # angular momentum per unit mass
+n_hat = h / np.linalg.norm(h, axis=-1, keepdims=True)
+t_hat = np.cross(n_hat, r_hat)
+return r_hat, t_hat, n_hat</code></pre>
+<ol>
+  <li><code>np.linalg.norm(...)</code> is the length of each vector. Dividing by it gives a unit vector: R.
+  <code>keepdims=True</code> keeps the result shaped so the division lines up row by row.</li>
+  <li><code>np.cross(r, v)</code> is the angular momentum r × v, which is perpendicular to the orbit plane.</li>
+  <li>Normalised, that is N.</li>
+  <li>T = N × R completes a right-handed set of perpendicular unit vectors. For a circular orbit it is exactly the
+  velocity direction.</li>
+</ol>
+<pre><code>radial = np.sum(error * r_hat, axis=-1)
+along = np.sum(error * t_hat, axis=-1)
+cross = np.sum(error * n_hat, axis=-1)</code></pre>
+<p>Multiplying component by component and summing is the dot product. The dot product of a vector with a unit
+vector is its component in that direction.</p>
+
+<h3>Why along-track grows fastest</h3>
+<p>Drag removes energy, which lowers the orbit, which <em>shortens the period</em>. A slightly wrong period means
+the satellite arrives a little early on every orbit, and the lead accumulates. If the drag acceleration is wrong
+by a constant amount, the along-track error grows roughly like t², the same way position grows under constant
+acceleration. Radial and cross-track errors have no such accumulating mechanism.</p>
+
+<div class="note"><strong>Checked on real data.</strong> SGP4 against the real Swarm A GPS orbit: 0.59 km apart at
+the TLE epoch (radial 0.09, along-track 0.57, cross-track 0.11). A frame or time mistake would show up as hundreds
+of km.</div>
+
+<!-- ====================================================================== -->
+<h2 id="dataset">7. The error dataset</h2>
+
+<p>Machine learning needs a table of examples. Here, one row is: "for this satellite, this TLE, this many hours
+ahead, under this space weather, SGP4 was wrong by this much." The columns are fixed in <code>schema.py</code>:</p>
+<ul>
+  <li><strong>Identification</strong>: satellite, TLE epoch <code>t0</code>, horizon in hours, prediction time.</li>
+  <li><strong>TLE features</strong>: mean motion, eccentricity, inclination, B*, altitude.</li>
+  <li><strong>Forecast-window space weather</strong>, over [t0, t0 + horizon]: mean and max Ap, max Kp, mean F10.7, storm flag.</li>
+  <li><strong>Look-back space weather</strong>, over the 72 hours before t0: what the atmosphere was like when the TLE was fitted.</li>
+  <li><strong>Targets</strong>: the error in R, T and N, in km.</li>
+</ul>
+<p>Horizons are 0, 6, 12 hours and 1, 2, 3, 5, 7 days, so each TLE gives up to 8 rows.</p>
+
+<h3>The code: the core physics step</h3>
+<div class="file">src/dragnet/build_dataset.py</div>
+<pre><code>true_r_itrs, true_v_itrs = po.interpolate(orbit, times)
+sgp4_r_teme, sgp4_v_teme = tle.propagate(record, times)
+
+ok = ~np.isnan(true_r_itrs).any(axis=1) &amp; ~np.isnan(sgp4_r_teme).any(axis=1)
+...
+true_r, true_v = frames.itrs_to_gcrs(true_r_itrs[ok], true_v_itrs[ok], times[ok])
+sgp4_r, _ = frames.teme_to_gcrs(sgp4_r_teme[ok], sgp4_v_teme[ok], times[ok])
+
+rtn[ok] = frames.project_rtn(true_r, true_v, sgp4_r - true_r)</code></pre>
+<ol>
+  <li>Get the truth at the requested times (Earth-fixed frame).</li>
+  <li>Get the SGP4 prediction at the same times (TEME frame).</li>
+  <li><code>ok</code> marks the rows where both exist. <code>~</code> means "not", <code>&amp;</code> means "and",
+  <code>.any(axis=1)</code> asks "is any of the 3 components NaN?".</li>
+  <li>Convert both to the inertial GCRS frame.</li>
+  <li>Subtract (SGP4 − truth) and project onto RTN built at the true position.</li>
+</ol>
+<p>This five-step function is the whole measurement. A test (<code>tests/test_build_dataset.py</code>) feeds it a
+fake truth that is exactly SGP4 one second later and checks that it reports −7.6 km along-track and about zero in
+the other two directions.</p>
+
+<h3>Why a synthetic dataset exists</h3>
+<p>The real table needs years of past TLEs, which need a Space-Track account. Until then, <code>synthetic.py</code>
+produces a table with the same columns: real space-weather history, and errors generated from a simplified drag
+model plus noise. It lets every later step be built and tested. Its numbers are not results about the real world.</p>
+
+<!-- ====================================================================== -->
+<h2 id="splits">8. Splits and leakage</h2>
+
+<p>To know whether a model works, you test it on data it has never seen. The data is cut into three parts:</p>
+<ul>
+  <li><strong>Train</strong> (2014 to 2021): the model learns from this.</li>
+  <li><strong>Validation</strong> (2022): used to make decisions during development, such as when to stop training.</li>
+  <li><strong>Test</strong> (2023 to 2024): looked at once, at the end, for the final score.</li>
+</ul>
+
+<h3>Why not split at random?</h3>
+<p>Two TLEs a few hours apart have nearly the same 7-day forecast window, the same space weather and nearly the same
+error. With a random split, almost every test row would have a near-twin in the training set. The model could score
+well by remembering instead of understanding. That is <strong>leakage</strong>: information from the test set
+reaching the model through a back door. So the split is by calendar time.</p>
+
+<h3>The code: purging the boundaries</h3>
+<div class="file">src/dragnet/splits.py</div>
+<pre><code>lookback_inside = (data["t0"] - PRE_WINDOW) &gt;= start
+forecast_inside = data["t_pred"] &lt;= end
+return lookback_inside &amp; forecast_inside</code></pre>
+<p>A row is kept only if its whole footprint lies inside one block: its look-back window must start after the block
+starts, and its forecast must end before the block ends. A row starting on 30 December 2021 with a 7-day horizon
+would reach into 2022, so it is dropped. This is called <strong>purging</strong>.</p>
+
+<h3>The held-out satellite</h3>
+<p>Swarm B is never used for training. Scoring on it asks a harder question: does the model work on a satellite it
+has never met? It is scored only in the test years, because in earlier years the training satellites flew through
+the same atmosphere at the same time.</p>
+
+<!-- ====================================================================== -->
+<h2 id="baselines">9. Baselines</h2>
+
+<p>A result means nothing without something to compare it with. Three comparisons are always reported:</p>
+<ol>
+  <li><strong>Plain SGP4</strong>: predict an error of zero. If you cannot beat doing nothing, you have nothing.</li>
+  <li><strong>Mean correction</strong>: predict the average training error at each horizon. Uses no space weather.
+  If the network cannot beat this, the space-weather inputs are not helping.</li>
+  <li><strong>Gradient-boosted trees</strong>: a different, very strong kind of model on the same inputs.</li>
+</ol>
+
+<h3>What gradient-boosted trees are</h3>
+<p>A <em>decision tree</em> predicts by asking yes/no questions: "is the horizon above 48 h? is Ap above 30?" and
+gives a number at the end of each path. One tree is crude. <em>Boosting</em> builds hundreds in sequence, each one
+trained to predict what the previous ones still get wrong, and adds them up.</p>
+<p>They are hard to beat on table-shaped data because they need no input scaling, handle thresholds and interactions
+naturally, and outside the range of the training data their prediction simply stays flat instead of shooting off.
+That last property mattered here: on the synthetic test years, where solar activity exceeded anything in training,
+the trees were more robust than the network.</p>
+
+<div class="file">src/dragnet/baselines.py</div>
+<pre><code>means = train.groupby("horizon_h")[schema.PRIMARY_TARGET].mean()
+self.mean_km = {float(h): float(m) for h, m in means.items()}</code></pre>
+<p>The whole mean-correction baseline: group the training rows by horizon, take the mean along-track error of each
+group, and store it in a dictionary keyed by horizon.</p>
+
+<!-- ====================================================================== -->
+<h2 id="nn">10. Neural networks from zero</h2>
+
+<p>You know how to fit a line y = wx + b to data by least squares. A neural network is the same idea with a more
+flexible function and a numerical instead of an exact solution.</p>
+
+<h3>The function</h3>
+<p>One <strong>layer</strong> takes a vector x and computes</p>
+<div class="eq">h = φ(W x + b)</div>
+<p>W is a matrix and b a vector of adjustable numbers (the <strong>weights</strong>). φ is a fixed nonlinear function
+applied to each component (the <strong>activation</strong>). Without φ, stacking layers would just give another
+linear map. With it, stacking gives a function that can bend. A <strong>multi-layer perceptron (MLP)</strong> is a
+few such layers in a row. DragNet's has two hidden layers of 64 numbers each: about 5,000 weights in total.</p>
+
+<h3>The loss</h3>
+<p>A single number measuring how wrong the network is on the data. For least squares it is the mean squared error.
+Training means finding weights that make the loss small.</p>
+
+<h3>Gradient descent</h3>
+<p>There is no formula for the best weights, so we walk downhill. The gradient ∂loss/∂w says how the loss changes
+when each weight is nudged. Move every weight a small step against its gradient, and repeat:</p>
+<div class="eq">w ← w − (learning rate) · ∂loss/∂w</div>
+<p>If you think of the weights as the state of a dynamical system, this is Euler's method applied to
+dw/dt = −∇loss: the weights flow toward a minimum of the loss.</p>
+
+<h3>Backpropagation</h3>
+<p>How the gradient is obtained. The network is a composition of simple operations, so the chain rule gives the
+derivative of the loss with respect to every weight. PyTorch does this automatically: it records the operations on
+the way forward, then applies the chain rule backward through the record. In code it is one line,
+<code>loss.backward()</code>.</p>
+
+<h3>Words you will see in the training code</h3>
+<dl>
+<dt>Mini-batch</dt><dd>The gradient is computed on a random handful of rows (512 here) instead of all of them. It is
+noisier but far cheaper, and the noise even helps.</dd>
+<dt>Epoch</dt><dd>One pass through all training rows. (A different meaning from "TLE epoch".)</dd>
+<dt>Adam</dt><dd>A refinement of gradient descent that adapts the step size for each weight using running averages
+of past gradients. The standard default choice.</dd>
+<dt>Overfitting</dt><dd>With enough weights a network can memorise its training rows, noise included. The training
+loss keeps falling while performance on new data gets worse.</dd>
+<dt>Early stopping</dt><dd>The cure used here: after each epoch, measure the loss on the validation block, and keep
+the weights from the epoch where it was lowest.</dd>
+</dl>
+
+<!-- ====================================================================== -->
+<h2 id="scaling">11. Preparing inputs and targets</h2>
+
+<p>Gradient descent works badly when inputs have wildly different sizes (B* is about 0.0001, F10.7 is about 150)
+or long tails (Ap is usually 5 and occasionally 400). <code>FeatureScaler</code> in <code>model.py</code> fixes
+this in four steps.</p>
+
+<div class="file">src/dragnet/model.py</div>
+<pre><code>logged = {
+    name: transform_column(data[name].to_numpy(float), FEATURE_TRANSFORMS[name])
+    for name in self.columns
+}
+columns = []
+for name in self.columns:
+    if name in CHANGE_FROM:
+        columns.append(logged[name] - logged[CHANGE_FROM[name]])
+    else:
+        columns.append(logged[name])
+return np.column_stack(columns)</code></pre>
+<ol>
+  <li><strong>Logs.</strong> The first block applies a logarithm to the heavy-tailed columns, turning "5 versus 400"
+  into "1.8 versus 6".</li>
+  <li><strong>Changes instead of levels.</strong> For the forecast-window columns it subtracts the matching
+  look-back column. A difference of logs is the log of a ratio, so the input becomes "how many times more active is
+  the forecast window than the days the TLE was fitted to?". This is the physics from section 4: the error comes
+  from the atmosphere <em>changing</em> after the fit.</li>
+</ol>
+<pre><code>values = np.clip(self._logs_and_changes(data), self.low, self.high)  # step 3
+return ((values - self.mean) / self.std).astype(np.float32)  # step 4</code></pre>
+<ol start="3">
+  <li><strong>Clip.</strong> Any value beyond the range seen in training is held at the edge of that range. A network
+  asked about inputs unlike anything it has seen extrapolates arbitrarily.</li>
+  <li><strong>Standardise.</strong> Subtract the mean and divide by the standard deviation, so every input has mean 0
+  and spread 1.</li>
+</ol>
+<div class="note"><code>mean</code>, <code>std</code>, <code>low</code> and <code>high</code> are computed in
+<code>fit()</code> from the <strong>training rows only</strong>, then reused unchanged for validation and test.
+Computing them from test rows would be a small leak.</div>
+
+<h3>Scaling the target</h3>
+<p>The along-track error is about 1 km at the epoch and tens of km at 7 days. Left alone, the loss would be
+dominated by the long horizons. So each row's target is divided by a "typical error size" for that row before
+training, and predictions are multiplied back afterwards. <code>DragTargetScaler</code> models that size as</p>
+<div class="eq">scale² = (epoch error)² + (gain[h] · drag level)²</div>
+<p>Two independent error sources add in squares: the TLE's own position error, and a drag error that can only be as
+big as the drag itself. The network then answers an order-1 question in every year: "is this error larger or
+smaller than usual for this much drag?"</p>
+
+<!-- ====================================================================== -->
+<h2 id="nll">12. Gaussian negative log-likelihood (NLL)</h2>
+
+<p>This is the loss function DragNet is trained with, and the reason it can report an uncertainty.</p>
+
+<h3>Start from least squares</h3>
+<p>Mean squared error, (y − μ)², trains a network to output one number μ. It says nothing about how far off μ is
+likely to be. For orbit prediction that is not enough: a 5 km error matters very differently if you expected ±1 km
+or ±20 km.</p>
+
+<h3>Let the network output a distribution</h3>
+<p>Give the network two outputs: a mean μ and a spread σ. Interpret them as a claim: "the true error is drawn from a
+Gaussian with mean μ and standard deviation σ." The Gaussian probability density of seeing the value y is</p>
+<div class="eq">p(y) = 1/√(2πσ²) · exp( −(y − μ)² / (2σ²) )</div>
+<p>A good model assigns high probability to what actually happened. So we want p(y) to be large. Maximising p is the
+same as minimising −log p, and the logarithm turns the product into a sum:</p>
+<div class="eq">NLL = −log p(y) = ½ · [ log σ² + (y − μ)² / σ² + log 2π ]</div>
+<p>"Likelihood" is p seen as a function of the model's outputs; "negative log" is the −log. That is the whole name.</p>
+
+<h3>What each term does</h3>
+<ul>
+  <li><strong>(y − μ)² / σ²</strong>: the squared error, <em>divided by the claimed variance</em>. A miss costs less
+  if the network said it was unsure. This pushes σ up where errors are large.</li>
+  <li><strong>log σ²</strong>: a penalty for claiming to be unsure. This pushes σ down everywhere.</li>
+  <li><strong>log 2π</strong>: a constant. It does not affect training; it keeps the number equal to a true
+  log-probability.</li>
+</ul>
+<p>The two forces balance at the honest σ. To see it, minimise over s = σ² with μ fixed:</p>
+<div class="eq">d/ds [ log s + (y − μ)²/s ] = 1/s − (y − μ)²/s² = 0 &nbsp;⟹&nbsp; s = (y − μ)²</div>
+<p>The best variance is the squared error actually made. Averaged over many similar rows, the best σ² is their
+average squared error, which is exactly what a variance is.</p>
+
+<h3>A worked example</h3>
+<p>The truth is y = 3 and the network predicts μ = 1, so the squared error is 4.</p>
+<div class="scroll"><table>
+<tr><th>Claimed σ</th><th>log σ²</th><th>(y−μ)²/σ²</th><th>NLL</th><th>Verdict</th></tr>
+<tr><td>1</td><td>0.00</td><td>4.00</td><td>2.92</td><td>Overconfident: big penalty from the second term</td></tr>
+<tr><td><strong>2</strong></td><td>1.39</td><td>1.00</td><td><strong>2.11</strong></td><td>Lowest: σ² equals the squared error</td></tr>
+<tr><td>4</td><td>2.77</td><td>0.25</td><td>2.43</td><td>Too vague: penalty from the first term</td></tr>
+</table></div>
+
+<h3>How it relates to least squares</h3>
+<p>If σ is forced to be the same constant for every row, the first and third terms are constants and what remains
+is the squared error times a constant. So mean squared error is the special case of Gaussian NLL with a fixed σ.
+Letting σ differ from row to row is called <strong>heteroscedastic</strong> ("different scatter").</p>
+
+<h3>Why predict log σ² instead of σ</h3>
+<p>A variance must be positive, but a network's raw output can be any real number. If the network outputs
+ℓ = log σ², then σ² = e<sup>ℓ</sup> is positive for any ℓ, with no constraint needed.</p>
+
+<h3>The code</h3>
+<div class="file">src/dragnet/model.py</div>
+<pre><code>def gaussian_nll(mean, log_var, target):
+    squared_error = (target - mean) ** 2
+    per_row = 0.5 * (log_var + squared_error / torch.exp(log_var) + math.log(2.0 * math.pi))
+    return per_row.mean()</code></pre>
+<ul>
+  <li><code>mean</code>, <code>log_var</code>, <code>target</code> are tensors with one entry per row of the batch.</li>
+  <li>Line 2: (y − μ)² for every row at once.</li>
+  <li>Line 3 is the formula term by term: <code>log_var</code> is log σ²; <code>torch.exp(log_var)</code> turns it
+  back into σ² for the division; <code>math.log(2.0 * math.pi)</code> is the constant.</li>
+  <li>Line 4 averages over the batch, giving the single number that gets minimised.</li>
+</ul>
+<p>A test in <code>tests/test_model.py</code> checks this function against a value computed by hand.</p>
+
+<div class="warn"><strong>A known weakness.</strong> The Gaussian has thin tails. One wildly wrong prediction with
+a small σ produces a huge loss, so NLL training can be thrown by outliers, and the network can "explain away" a
+hard row by raising σ instead of fixing μ. Both showed up in the synthetic results.</div>
+
+<!-- ====================================================================== -->
+<h2 id="train">13. The network and the training loop</h2>
+
+<h3>The network</h3>
+<div class="file">src/dragnet/model.py</div>
+<pre><code>class HeteroscedasticMLP(nn.Module):
+    def __init__(self, n_features: int, hidden: int = 64, n_hidden_layers: int = 2):
+        super().__init__()
+        layers: list[nn.Module] = []
+        width_in = n_features
+        for _ in range(n_hidden_layers):
+            layers.append(nn.Linear(width_in, hidden))
+            layers.append(nn.SiLU())  # smooth ReLU-like activation
+            width_in = hidden
+        self.body = nn.Sequential(*layers)
+        self.head = nn.Linear(hidden, 2)  # column 0: mean, column 1: log-variance
+
+    def forward(self, features):
+        out = self.head(self.body(features))
+        mean = out[:, 0]
+        log_var = torch.clamp(out[:, 1], LOG_VAR_MIN, LOG_VAR_MAX)
+        return mean, log_var</code></pre>
+<ul>
+  <li><code>class ...(nn.Module)</code>: every PyTorch model is a class built on <code>nn.Module</code>, which keeps
+  track of the weights.</li>
+  <li><code>__init__</code> runs once when the model is created and builds the layers.
+  <code>super().__init__()</code> runs the setup of <code>nn.Module</code> itself.</li>
+  <li><code>nn.Linear(a, b)</code> is the W x + b step, taking a numbers in and giving b out. Its W and b are
+  created with small random values.</li>
+  <li><code>nn.SiLU()</code> is the activation φ(x) = x / (1 + e<sup>−x</sup>), a smooth curve that is about 0 for
+  negative inputs and about x for positive ones.</li>
+  <li>The loop runs twice, so the body is Linear → SiLU → Linear → SiLU.
+  <code>nn.Sequential(*layers)</code> chains them into one function.</li>
+  <li><code>self.head</code> is a final linear layer with <strong>two</strong> outputs: the mean and the
+  log-variance.</li>
+  <li><code>forward</code> is what happens when you call <code>model(x)</code>. <code>out[:, 0]</code> means "all
+  rows, column 0".</li>
+  <li><code>torch.clamp</code> limits the log-variance to between −10 and 10, so that one bad step early in training
+  cannot produce a variance of zero or infinity.</li>
+</ul>
+
+<h3>The training loop</h3>
+<div class="file">src/dragnet/train.py</div>
+<pre><code>for epoch in range(1, max_epochs + 1):
+    model.train()
+    order = torch.randperm(len(train_x), generator=shuffler)
+    for start in range(0, len(order), BATCH_SIZE):
+        batch = order[start : start + BATCH_SIZE]
+        mean, log_var = model(train_x[batch])
+        loss = gaussian_nll(mean, log_var, train_y[batch])
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()</code></pre>
+<ol>
+  <li>The outer loop is one pass over the data per iteration (an epoch).</li>
+  <li><code>torch.randperm</code> shuffles the row numbers, so batches differ each epoch.</li>
+  <li>The inner loop walks through that shuffled list 512 rows at a time. <code>order[start : start + 512]</code>
+  is a slice: the next 512 row numbers.</li>
+  <li><code>model(train_x[batch])</code>: the <strong>forward pass</strong>. Run the batch through the network.</li>
+  <li><code>gaussian_nll(...)</code>: how wrong was it?</li>
+  <li><code>optimizer.zero_grad()</code>: clear the gradients left over from the previous batch. PyTorch adds
+  gradients up unless told otherwise.</li>
+  <li><code>loss.backward()</code>: the <strong>backward pass</strong>. Compute the derivative of the loss with
+  respect to every weight.</li>
+  <li><code>optimizer.step()</code>: move every weight a small step downhill (the Adam rule).</li>
+</ol>
+<p>Lines 4 to 8 are the heart of all neural-network training. Everything else is bookkeeping.</p>
+
+<pre><code>    model.eval()
+    with torch.no_grad():
+        train_nll = gaussian_nll(*model(train_x), train_y).item()
+        val_nll = gaussian_nll(*model(val_x), val_y).item()
+    ...
+    if val_nll &lt; best_val - 1e-4:
+        best_val = val_nll
+        best_state = copy.deepcopy(model.state_dict())
+        epochs_since_best = 0
+    else:
+        epochs_since_best += 1
+        if epochs_since_best &gt;= PATIENCE:
+            break
+
+model.load_state_dict(best_state)</code></pre>
+<ul>
+  <li><code>torch.no_grad()</code>: we are only measuring here, so do not record operations for derivatives.</li>
+  <li><code>.item()</code> turns a one-element tensor into a plain Python number.</li>
+  <li>The <code>if</code> block is <strong>early stopping</strong>. If the validation loss improved, remember this
+  copy of the weights (<code>state_dict()</code> is all the weights; <code>deepcopy</code> makes an independent
+  copy). If it has not improved for 10 epochs in a row, <code>break</code> leaves the loop.</li>
+  <li>The last line restores the best weights seen, not the last ones.</li>
+</ul>
+<p>The test block does not appear anywhere in this file. That is deliberate.</p>
+
+<h3>From network output back to kilometres</h3>
+<pre><code>sigma = torch.exp(0.5 * log_var)  # sigma = sqrt(variance)
+scale_km = target_scaler.scale_km(rows)  # back from scaled units to km
+return mean.numpy() * scale_km, sigma.numpy() * scale_km</code></pre>
+<p>exp(½ log σ²) = σ. Both outputs are multiplied by the per-row scale from section 11 to undo the target scaling.</p>
+
+<!-- ====================================================================== -->
+<h2 id="calib">14. Calibration: is the uncertainty honest?</h2>
+
+<p>The network says "error = μ ± σ". If those σ values are honest, then over many predictions the truth should fall
+within μ ± 1σ about <strong>68%</strong> of the time and within μ ± 2σ about <strong>95%</strong> of the time (the
+Gaussian percentages). The measured fraction is called <strong>coverage</strong>.</p>
+
+<div class="file">src/dragnet/calibrate.py</div>
+<pre><code>inside = np.abs(np.asarray(error) - np.asarray(mean)) &lt;= n_sigma * np.asarray(sigma)
+return float(np.mean(inside))</code></pre>
+<p><code>inside</code> is an array of True/False: was the truth within n σ of the prediction? The mean of True/False
+values (counted as 1/0) is the fraction that are True.</p>
+<p>Coverage below the target means the model is <strong>overconfident</strong> (σ too small); above means
+overcautious.</p>
+
+<h3>Conformal adjustment</h3>
+<p>If the σ values are off, fix them using the validation block. For every validation row compute how many σ the
+truth was from the prediction:</p>
+<div class="eq">z = |error − μ| / σ</div>
+<p>If σ were perfect, 68.27% of the z values would be below 1. Find the number s that 68.27% of them are
+<em>actually</em> below, and from then on use s·σ as the 1σ.</p>
+<pre><code>ordered = np.sort(np.asarray(scores, dtype=float))
+rank = math.ceil((len(ordered) + 1) * level)
+rank = min(max(rank, 1), len(ordered))
+return float(ordered[rank - 1])</code></pre>
+<p>Sort the scores, and pick the one at position ⌈(n + 1) × 0.6827⌉. With 9 scores that is ⌈6.827⌉ = 7: the 7th
+smallest. The "+ 1" is a small-sample correction that gives the method its guarantee. <code>ordered[rank - 1]</code>
+because Python counts from 0.</p>
+
+<div class="warn"><strong>The guarantee has a condition.</strong> It holds only if future data resembles the
+validation data. On the synthetic data, validation (2022) gave 68% as designed, but the test years (2023 to 2024,
+solar maximum) gave 46% at 7 days. The method did not fail; its assumption did.</div>
+
+<h3>The out-of-range flag</h3>
+<pre><code>for name, (low, high) in input_range.items():
+    values = rows[name].to_numpy(float)
+    flagged |= (values &lt; low) | (values &gt; high)</code></pre>
+<p>For each space-weather input, remember the smallest and largest value in the training set. Flag any row where an
+input lies outside. <code>|</code> means "or"; <code>|=</code> means "or it into what is already flagged". A flagged
+prediction says "the model has never seen conditions like these". This flag fired on 68% of the synthetic test rows,
+and on the unflagged rows the network was the best model at every horizon. The flag did its job.</p>
+
+<!-- ====================================================================== -->
+<h2 id="eval">15. Reading the results</h2>
+
+<h3>The three error measures</h3>
+<dl>
+<dt>Median</dt><dd>The middle value: half the errors are smaller. Describes a typical case and ignores outliers.</dd>
+<dt>90th percentile (p90)</dt><dd>90% of errors are smaller. Describes the bad cases.</dd>
+<dt>RMSE</dt><dd>Root of the mean squared error. Squaring makes large errors dominate, so a few terrible
+predictions can ruin it.</dd>
+</dl>
+<p>They can disagree, and here they did. On the synthetic test block at 7 days, DragNet improved the median (7.5 km
+to 5.0 km) but at 1 to 3 days its RMSE was worse than plain SGP4. A model that is usually better but occasionally
+badly wrong shows exactly this pattern. For collision avoidance the bad cases matter most, so reporting only the
+median would have been misleading.</p>
+
+<h3>What the synthetic run taught</h3>
+<ul>
+  <li>In conditions like those it trained on (2022), the network beat every baseline.</li>
+  <li>At solar maximum, beyond its training range, it lost to gradient-boosted trees and its uncertainty became
+  overconfident.</li>
+  <li>The inputs are averages over the forecast window, so <em>when</em> a storm happens inside the window is
+  invisible. A storm on day 1 has far more effect at day 7 than a storm on day 6, because the error integrates
+  twice.</li>
+</ul>
+<p>These are things to fix or confirm on real data, and good material for an interview: knowing where your model
+fails, and why, is worth more than a clean number.</p>
+
+<!-- ====================================================================== -->
+<h2 id="level2">16. Level 2: a network inside the ODE</h2>
+
+<p>Level 1 treats SGP4 as a black box and corrects its output. Level 2 goes inside the physics. This part is closest
+to what you already know.</p>
+
+<h3>The equation of motion as code</h3>
+<div class="eq">r̈ = −μ r/|r|³ + a<sub>J2</sub>(r) + a<sub>drag</sub>(r, v, t)</div>
+<p>As a first-order system with state y = (r, v): y′ = (v, a).</p>
+<div class="file">src/dragnet/propagator.py</div>
+<pre><code>def dynamics(t, state):
+    r, v = state[..., :3], state[..., 3:]
+    acceleration = accel_two_body(r)
+    if use_j2:
+        acceleration = acceleration + accel_j2(r)
+    if density_fn is not None:
+        acceleration = acceleration + accel_drag(r, v, density_fn(r, t), ballistic_m2_kg)
+    return torch.cat([v, acceleration], dim=-1)</code></pre>
+<p><code>state[..., :3]</code> is the first three numbers (position), <code>state[..., 3:]</code> the last three
+(velocity). The accelerations are added up, and <code>torch.cat</code> glues v and a together into y′.</p>
+
+<h3>Drag</h3>
+<pre><code>v_rel = v - torch.linalg.cross(omega.expand_as(r), r, dim=-1)  # air co-rotates with Earth
+speed = torch.linalg.norm(v_rel, dim=-1, keepdim=True)
+per_km = (density_kg_m3 * ballistic_m2_kg * 1000.0).unsqueeze(-1)
+return -0.5 * per_km * speed * v_rel</code></pre>
+<p>This is a = −½ ρ (C<sub>D</sub>A/m) |v<sub>rel</sub>| v<sub>rel</sub>. The first line subtracts ω × r because
+the atmosphere rotates with the Earth. The factor 1000 converts 1/m to 1/km so the result is in km/s².</p>
+
+<h3>Runge-Kutta 4</h3>
+<pre><code>k1 = dynamics(t, state)
+k2 = dynamics(t + 0.5 * dt, state + 0.5 * dt * k1)
+k3 = dynamics(t + 0.5 * dt, state + 0.5 * dt * k2)
+k4 = dynamics(t + dt, state + dt * k3)
+return state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)</code></pre>
+<p>The method you know, with nothing hidden: four slope evaluations and the 1-2-2-1 weighted average.</p>
+
+<h3>How the integrator is checked</h3>
+<p>From <code>tests/test_propagator.py</code>:</p>
+<ul>
+  <li>A two-body circular orbit returns to its start after one period (to under 10 cm).</li>
+  <li>With J2 and no drag, total energy stays constant over a day (relative drift below 10<sup>−9</sup>).</li>
+  <li>The orbit plane rotates at the textbook J2 rate, −(3/2) J₂ n (R/a)² cos i, to within 1%.</li>
+  <li>Drag points against the relative velocity, has the right size (about 10<sup>−7</sup> m/s²), and removes energy.</li>
+</ul>
+
+<h3>The learned density correction</h3>
+<div class="eq">ρ = ρ<sub>model</sub>(altitude) · exp( f<sub>NN</sub>(Ap, F10.7) )</div>
+<p>ρ<sub>model</sub> is a simple exponential atmosphere. f<sub>NN</sub> is a small network. If it outputs 0, the
+factor is 1 and nothing changes; the exponential keeps density positive. An equation of motion with a network
+embedded in one term is called a <strong>universal differential equation</strong>; when the whole right-hand side is
+a network it is a <strong>neural ODE</strong>.</p>
+
+<div class="file">src/dragnet/neural_drag.py</div>
+<pre><code>predicted = simulate(model, state0, ap, f107, n_steps)  # forward: integrate the ODE
+loss = position_loss_m2(predicted, observed)
+optimizer.zero_grad()
+loss.backward()  # backward: through every RK4 step
+optimizer.step()</code></pre>
+<p>This is the same five-line loop as in section 13. The only difference is what "forward" means: instead of one
+pass through a network, it is 190 RK4 steps, each calling the network four times. Because every step is made of
+PyTorch operations, <code>loss.backward()</code> applies the chain rule back through all of them and delivers
+∂(position error)/∂(network weights). Nobody ever measures density; the network learns it from where the satellite
+ended up.</p>
+
+<h3>The link to SINDy</h3>
+<p>Both learn dynamics from data. SINDy assumes the right-hand side is a sparse combination of terms from a library
+you choose, and finds the coefficients by regression on measured derivatives. A universal differential equation
+keeps the terms you already trust and puts a flexible function where you do not know the form, fitting it by
+matching trajectories. SINDy gives you an equation you can read; the network gives you flexibility. They combine
+well: train the network, then run SINDy on its output to find a formula.</p>
+
+<h3>What has been shown, and what has not</h3>
+<p>The file runs a <strong>twin experiment</strong>: choose a "true" correction, simulate orbits with it, add 10 cm
+of noise, and check that training recovers it. It does: over 24 arcs the true density factor ranged from 0.79 to
+2.80 and the learned factor matched to within 5.5% after 100 iterations. That proves the method and the code.</p>
+<div class="warn"><strong>Not yet possible on real orbits.</strong> The gravity model here is two-body plus J2. The
+terms left out produce accelerations 100 to 1000 times larger than drag, and would swamp the signal. Fitting real
+precise orbits needs a detailed gravity model first.</div>
+
+<!-- ====================================================================== -->
+<h2 id="glossary">17. Glossary</h2>
+<dl>
+<dt>Ap, Kp</dt><dd>3-hourly indices of geomagnetic disturbance. Kp is 0 to 9; Ap is the linear version.</dd>
+<dt>B* (bstar)</dt><dd>The drag term in a TLE: a fitted number, not a measured property.</dd>
+<dt>Baseline</dt><dd>A simple method to compare against.</dd>
+<dt>Calibration</dt><dd>Agreement between claimed and actual uncertainty.</dd>
+<dt>Coverage</dt><dd>Fraction of truths that fall inside a predicted interval.</dd>
+<dt>Epoch (TLE)</dt><dd>The time a TLE's elements refer to. <strong>Epoch (training)</strong>: one pass over the training data.</dd>
+<dt>F10.7</dt><dd>Daily solar radio flux, a proxy for the ultraviolet light heating the upper atmosphere.</dd>
+<dt>Feature</dt><dd>An input column of the model.</dd>
+<dt>Heteroscedastic</dt><dd>Noise level that varies from row to row.</dd>
+<dt>Horizon</dt><dd>How far ahead a prediction is made.</dd>
+<dt>Leakage</dt><dd>Test information reaching the model during development.</dd>
+<dt>Loss</dt><dd>The number training minimises.</dd>
+<dt>Out-of-range / out-of-distribution</dt><dd>Inputs unlike anything in the training data.</dd>
+<dt>RTN</dt><dd>Radial, transverse (along-track), normal (cross-track) directions.</dd>
+<dt>SP3</dt><dd>File format for precise orbits.</dd>
+<dt>Target</dt><dd>The quantity the model is trained to predict.</dd>
+<dt>TEME, GCRS, ITRS</dt><dd>SGP4's frame; the inertial frame; the Earth-fixed frame.</dd>
+<dt>Tensor</dt><dd>PyTorch's array type, which supports automatic derivatives.</dd>
+</dl>
+
+<!-- ====================================================================== -->
+<h2 id="check">18. Self-check questions</h2>
+<p>Try to answer aloud before opening each one.</p>
+
+<details><summary>Why does drag make a satellite get <em>ahead</em> of its prediction?</summary>
+<p>Drag removes energy, the orbit drops, a lower orbit has a shorter period, so the satellite completes each
+revolution sooner.</p></details>
+
+<details><summary>Why can't later TLEs be used as ground truth?</summary>
+<p>TLEs are fitted with SGP4. Checking SGP4 against them is circular and would hide SGP4's own model errors.</p></details>
+
+<details><summary>What goes wrong if you treat GPS time as UTC?</summary>
+<p>They differ by 18 s, which is 137 km of along-track position.</p></details>
+
+<details><summary>Why must RTN be built from inertial velocity?</summary>
+<p>The orbit plane is fixed in inertial space. Earth-fixed velocity differs by ω × r, which tilts the computed plane
+by about 4° and leaks along-track error into cross-track.</p></details>
+
+<details><summary>Why not split the dataset at random?</summary>
+<p>Neighbouring rows share almost the same space weather and error, so a random split puts near-copies of test rows
+in the training set.</p></details>
+
+<details><summary>Write down the Gaussian NLL and say what each term does.</summary>
+<p>½[log σ² + (y−μ)²/σ² + log 2π]. The second term penalises misses, less so when σ is large. The first penalises
+large σ. Together they settle at the honest σ.</p></details>
+
+<details><summary>How is mean squared error related to Gaussian NLL?</summary>
+<p>It is the special case where σ is the same constant for every row.</p></details>
+
+<details><summary>Why does the network output log σ² and not σ?</summary>
+<p>So the variance, exp of the output, is positive without constraining the network.</p></details>
+
+<details><summary>What do <code>zero_grad</code>, <code>backward</code> and <code>step</code> do?</summary>
+<p>Clear old gradients; compute new gradients by the chain rule; update the weights.</p></details>
+
+<details><summary>What is early stopping and which data does it use?</summary>
+<p>Keeping the weights from the epoch with the lowest validation loss. It uses the validation block, never the test
+block.</p></details>
+
+<details><summary>Coverage at 1σ is 46%. What does that mean?</summary>
+<p>The model is overconfident: its σ is too small. Only 46% of truths fall inside a band meant to hold 68%.</p></details>
+
+<details><summary>Why did conformal calibration not hold on the test years?</summary>
+<p>Its guarantee assumes test data resembles validation data. Solar maximum did not resemble 2022.</p></details>
+
+<details><summary>How do gradients "flow through an ODE solver"?</summary>
+<p>Each RK4 step is ordinary arithmetic. PyTorch records it all and applies the chain rule backward through every
+step, from the final positions to the network's weights.</p></details>
+
+<details><summary>Why can't the Level-2 integrator be fitted to real orbits yet?</summary>
+<p>It models gravity as two-body plus J2. The neglected gravity terms are 100 to 1000 times larger than drag.</p></details>
+
+</main>
+</body>
+</html>

@@ -17,6 +17,8 @@ The full brief is in [`D_orbit_drag_PROJECT.md`](D_orbit_drag_PROJECT.md).
 | Historical TLEs (Space-Track) | **Blocked: needs a free account.** Fetcher written, not live-tested |
 | Real error dataset | Builder works end to end, but only 1 row exists until TLE history is available |
 | Baselines, heteroscedastic MLP, calibration, evaluation | Working, **on a synthetic dataset** |
+| Level 2: PyTorch integrator (two-body + J2 + drag, RK4) | Working, tested (energy, J2 precession) |
+| Level 2: learned density correction | Working in a **twin experiment** (simulated truth). Not fitted to real orbits: needs a better gravity model first |
 | Demo app | Working, shows the synthetic results |
 
 > **Everything the models have produced so far is from SYNTHETIC orbit errors** (real space-weather record, simulated errors). Those numbers show that the pipeline runs and how the method behaves. They are not real-world results. See `data/processed/DATA_CARD_synthetic.md` after generating the data.
@@ -29,7 +31,7 @@ The virtual environment lives outside OneDrive so OneDrive does not sync the pac
 python -m venv $env:USERPROFILE\.venvs\dragnet
 & $env:USERPROFILE\.venvs\dragnet\Scripts\Activate.ps1
 pip install -e ".[dev]"
-python -m pytest            # 132 tests; add -m "not network" to run offline
+python -m pytest            # 150 tests; add -m "not network" to run offline
 ```
 
 ## Run it
@@ -48,6 +50,13 @@ python -m dragnet.export_app_data         # app\data\dragnet_data.js
 ```
 
 Then open `app\index.html` in a browser (double-click; no server or build step).
+
+```powershell
+# Level 2 twin experiment (about 2 minutes): learn a density correction through the RK4 integrator
+python -m dragnet.neural_drag             # figures\level2_twin_experiment.png
+```
+
+**New to the code?** Open [`STUDY_GUIDE.html`](STUDY_GUIDE.html) in a browser. It explains every concept and walks through the key code line by line.
 
 Once real data exists: `python -m dragnet.build_dataset`, then pass `--data data\processed\errors_real.parquet` to train / calibrate / evaluate / export.
 
@@ -74,6 +83,8 @@ src/dragnet/
   calibrate.py       coverage, conformal adjustment, out-of-range flag
   evaluate.py        tables and figures
   export_app_data.py data for the demo app
+  propagator.py      Level 2: two-body + J2 + drag RK4 integrator in PyTorch
+  neural_drag.py     Level 2: learned density correction, twin experiment
 scripts/             phase 0 and phase 1 runnable checks
 tests/               pytest suite
 app/                 interactive demo (plain HTML/CSS/JS)

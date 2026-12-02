@@ -64,6 +64,30 @@ One entry per phase: what was built, the key concepts, and questions Daniel shou
 
 ---
 
+## Phase 5 — Level 2, neural drag inside the integrator (2026-12-01, twin experiment only)
+
+**Built:** `propagator.py` (two-body + J2 + drag, RK4, in PyTorch) and `neural_drag.py` (density = simple model x exp(network), trained by backpropagating through the integrator). Also `tests/test_build_dataset.py`, a closed-loop test of the real dataset builder.
+
+**Results**
+- Integrator checks: a circular orbit closes to under 10 cm; energy is conserved to 1e-9 over a day without drag; the node drifts at the analytic J2 rate within 1 %.
+- Twin experiment (simulated truth, 0.1 m noise, 24 arcs of 190 minutes): the true density factor ranged 0.79 to 2.80 and the learned factor matched within 5.5 % after 100 iterations. Position misfit fell from 6.7 m to 0.54 m, still above the 0.17 m noise floor, so it had not fully converged.
+- **Not done:** fitting real precise orbits. That needs a far better gravity model than J2.
+
+**Key concepts**
+- A universal differential equation keeps the known physics and learns only the uncertain term.
+- Gradients reach the network because every RK4 step is recorded arithmetic that the chain rule can be run back through.
+
+**Questions**
+1. *What is a neural ODE / universal differential equation?* An ODE whose right-hand side is (neural ODE) or contains (UDE) a neural network, trained by matching trajectories.
+2. *How do gradients flow through an ODE solver?* The solver is a long chain of differentiable operations; backpropagation applies the chain rule through every step.
+3. *How does this relate to SINDy?* Both learn dynamics from data. SINDy finds sparse coefficients for a chosen library of terms and gives a readable equation; a UDE puts a flexible function where the form is unknown.
+4. *Why exp(f_NN) rather than 1 + f_NN?* Density must stay positive, and f = 0 gives exactly the baseline.
+5. *Why can't this be fitted to real orbits yet?* Unmodelled gravity is 100 to 1000 times larger than drag and would be absorbed into the "density".
+
+**Full explanations of everything above:** `STUDY_GUIDE.html`.
+
+---
+
 ## Phase 6 — Demo app (first version, 2026-12-01)
 
 **Built:** `app/` in plain HTML, CSS and JavaScript with hand-drawn SVG charts: the error-by-horizon figure, the calibration figure, and a forecast explorer with a Kp timeline. It marks the data as synthetic throughout.

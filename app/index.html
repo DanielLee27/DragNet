@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DragNet: predicting SGP4's along-track error from space weather</title>
-  <meta name="description" content="Interactive results for DragNet, a neural network that predicts the along-track error of the SGP4 orbit propagator and its uncertainty from space-weather inputs.">
+  <title>DragNet: predicting how far space weather pushes satellites off their forecasts</title>
+  <meta name="description" content="When the Sun stirs, satellites drift off their public forecasts. DragNet predicts how far, and how sure it is.">
 
   <!-- Typeface: Archivo (one family, used at several widths). If you are offline the
        page falls back to your system font and still works. -->
@@ -15,15 +15,16 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <a class="skip-link" href="#headline">Skip to results</a>
+  <a class="skip-link" href="#evidence">Skip to the evidence</a>
 
   <!-- Top rail: stays on screen, so the data-provenance chip is always visible. -->
   <header class="rail">
-    <a class="rail__name" href="#top">DragNet</a>
+    <a class="rail__name" href="#story">DragNet</a>
     <nav class="rail__nav" aria-label="Sections">
-      <a href="#headline">Error by horizon</a>
-      <a href="#calibration">Uncertainty</a>
-      <a href="#explorer">Single forecasts</a>
+      <a href="#story">Story</a>
+      <a href="#how">How it works</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#explorer">Explore</a>
     </nav>
     <button class="provenance" id="provenance-chip" type="button" aria-controls="provenance-note">
       <span class="provenance__hatch" aria-hidden="true"></span>
@@ -31,115 +32,182 @@
     </button>
   </header>
 
-  <section class="hero" id="top">
-    <div class="hero__text">
-      <h1>When the upper atmosphere swells, orbit predictions fall behind. DragNet predicts by how far.</h1>
-      <p class="hero__lede">
-        SGP4 is the standard public orbit propagator. Its along-track error grows over days, mostly because
-        atmospheric drag follows space weather that SGP4 cannot see. DragNet is a neural network that reads
-        solar flux and geomagnetic activity and predicts SGP4's along-track error, with an uncertainty,
-        so the corrected position is SGP4 minus the predicted error.
-      </p>
-      <p class="hero__provenance" id="provenance-note"></p>
+  <main>
+    <!-- STORY MODE: one pinned scene; the hero is its first step ------------ -->
+    <section class="scrolly" id="story" aria-label="What DragNet does, told through one storm">
+      <div class="scrolly__stage">
+        <svg class="stage__art" id="st-art" aria-hidden="true" preserveAspectRatio="xMidYMax meet"></svg>
+        <div class="stage__hud" aria-hidden="true">
+          <span class="stage__day" id="st-hud-day"><span id="st-day"></span></span>
+          <span class="stage__tag"><span class="provenance__hatch"></span><span id="st-tag">Real storm, simulated orbit errors</span></span>
+        </div>
+      </div>
+
+      <div class="scrolly__steps" id="st-steps">
+        <div class="step step--hero">
+          <div class="step__text">
+            <h1>When the Sun stirs, satellites slip.</h1>
+            <p class="hero__lede">DragNet predicts how far a satellite drifts from its public forecast when space weather hits, and tells you how sure it is.</p>
+            <a class="hero__go" id="hero-go" href="#how">See how it works</a>
+          </div>
+        </div>
+        <!-- story steps are written by js/story.js from the data -->
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS ------------------------------------------------------ -->
+    <section class="how" id="how" aria-labelledby="how-title">
+      <h2 id="how-title">How it works</h2>
+      <p class="how__lede">Keep the forecast everyone already uses, and correct only what it cannot see.</p>
+      <ol class="how__steps">
+        <li><strong>Start from the public forecast.</strong> The standard orbit propagator, SGP4, run from a satellite's latest published orbit.</li>
+        <li><strong>Read the space weather.</strong> Solar flux and geomagnetic activity for the week ahead: the two things that swell the upper atmosphere.</li>
+        <li><strong>Predict the drift.</strong> A small neural network turns that weather into an expected miss along the orbit, plus a margin of error.</li>
+        <li><strong>Correct the forecast.</strong> Subtract the predicted drift. You get a better position and an honest sense of how far off it could still be.</li>
+      </ol>
+    </section>
+
+    <!-- EVIDENCE MODE: the numbers ---------------------------------------- -->
+    <div class="evidence" id="evidence">
+      <nav class="ev-index" aria-label="Evidence sections">
+        <a href="#headline">Results</a>
+        <a href="#calibration">Uncertainty</a>
+        <a href="#explorer">Every forecast</a>
+        <a href="#method">Method</a>
+      </nav>
+
+      <header class="ev-intro">
+        <h2>The evidence</h2>
+        <p><span id="ev-years">Every chart below is computed on forecasts the model never saw in training.</span>
+          This is the part with the numbers.</p>
+        <p class="ev-provenance" id="provenance-note"></p>
+      </header>
+
+      <!-- Results -->
+      <section class="ev-section" id="headline" aria-labelledby="headline-title">
+        <header class="ev-head">
+          <h3 id="headline-title">Error by forecast length</h3>
+          <p class="ev-lede" id="hl-story"></p>
+        </header>
+
+        <div class="legend" id="hl-legend"></div>
+        <div class="panels" id="hl-panels"></div>
+        <p class="finding" id="hl-finding" aria-live="polite"></p>
+        <p class="caption" id="hl-caption"></p>
+        <p class="aside" id="hl-short"></p>
+
+        <details class="more">
+          <summary>Options and exact numbers</summary>
+          <div class="more__body">
+            <div class="controls">
+              <div class="control"><span class="control__label" id="hl-split-label">Evaluated on</span><div class="seg" id="hl-split" role="group" aria-labelledby="hl-split-label"></div></div>
+              <div class="control"><span class="control__label" id="hl-scale-label">Vertical scale</span><div class="seg" id="hl-scale" role="group" aria-labelledby="hl-scale-label"></div></div>
+              <div class="control"><span class="control__label" id="hl-horizon-label">Read values at</span><div class="seg seg--tight" id="hl-horizon" role="group" aria-labelledby="hl-horizon-label"></div></div>
+            </div>
+            <div class="table-wrap" id="hl-table"></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Uncertainty -->
+      <section class="ev-section" id="calibration" aria-labelledby="calibration-title">
+        <header class="ev-head">
+          <h3 id="calibration-title">How honest the margins are</h3>
+          <p class="ev-lede" id="cal-story">
+            Each prediction comes with a 1σ margin. An honest margin contains the true error about 68% of the time,
+            and twice the margin about 95% of the time.
+          </p>
+        </header>
+
+        <div class="legend" id="cal-legend"></div>
+        <div class="panels" id="cal-panels"></div>
+        <p class="caption" id="cal-caption"></p>
+        <p class="aside" id="cal-why"></p>
+
+        <details class="more">
+          <summary>Options and exact numbers</summary>
+          <div class="more__body">
+            <div class="controls">
+              <div class="control"><span class="control__label" id="cal-split-label">Evaluated on</span><div class="seg" id="cal-split" role="group" aria-labelledby="cal-split-label"></div></div>
+              <div class="control"><span class="control__label" id="cal-mode-label">Conformal adjustment</span><div class="seg" id="cal-mode" role="group" aria-labelledby="cal-mode-label"></div></div>
+            </div>
+            <div class="table-wrap" id="cal-table"></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Explorer -->
+      <section class="ev-section" id="explorer" aria-labelledby="explorer-title">
+        <header class="ev-head">
+          <h3 id="explorer-title">Every forecast, one week at a time</h3>
+          <p class="ev-lede">
+            Each forecast runs for seven days. Scrub through the test years to see what SGP4's error did,
+            what DragNet predicted, and the space weather behind it.
+          </p>
+        </header>
+
+        <div class="controls">
+          <div class="control"><span class="control__label" id="ex-sat-label">Satellite</span><div class="seg" id="ex-sat" role="group" aria-labelledby="ex-sat-label"></div></div>
+          <div class="control control--grow"><span class="control__label" id="ex-featured-label">Jump to</span><div class="chips" id="ex-featured" role="group" aria-labelledby="ex-featured-label"></div></div>
+        </div>
+
+        <div class="scrub">
+          <div class="ribbon ribbon--scrub" id="ex-ribbon" tabindex="0" role="slider" aria-label="Forecast epoch"></div>
+          <div class="scrub__row">
+            <div class="steps">
+              <button type="button" class="btn" id="ex-prev-storm">Previous storm</button>
+              <button type="button" class="btn" id="ex-prev" aria-label="Previous forecast">Previous</button>
+              <button type="button" class="btn" id="ex-next" aria-label="Next forecast">Next</button>
+              <button type="button" class="btn" id="ex-next-storm">Next storm</button>
+            </div>
+            <p class="scrub__where" id="ex-where" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <div class="case">
+          <div class="case__charts">
+            <div class="legend" id="ex-legend"></div>
+            <div class="plot" id="ex-chart" tabindex="0" role="group" aria-label="Seven-day error evolution. Use left and right arrow keys to move between horizons."></div>
+            <div class="plot plot--sw" id="ex-sw" aria-label="Space weather over the same seven days"></div>
+            <label class="check"><input type="checkbox" id="ex-baselines"> <span>Also show what is left after the two baseline corrections</span></label>
+          </div>
+          <aside class="readout" id="ex-readout" aria-live="polite"></aside>
+        </div>
+        <p class="caption" id="ex-caption"></p>
+      </section>
+
+      <!-- Method -->
+      <section class="ev-section" id="method" aria-labelledby="method-title">
+        <header class="ev-head">
+          <h3 id="method-title">Method</h3>
+          <p class="ev-lede">
+            The orbit error is SGP4's predicted position minus the satellite's true position, measured along the orbit.
+            DragNet predicts that error and its 1σ margin from solar flux (F10.7) and geomagnetic activity (Kp, Ap).
+            It is compared with SGP4 alone, a constant mean correction, and gradient-boosted trees given the same inputs.
+          </p>
+        </header>
+        <div class="facts-list" id="method-facts"></div>
+      </section>
     </div>
 
-    <figure class="hero__ribbon">
-      <figcaption id="hero-ribbon-caption">Geomagnetic activity over the test period</figcaption>
-      <div class="ribbon ribbon--hero" id="hero-ribbon"></div>
-      <p class="hero__ribbon-hint">Each bar is one day's highest Kp. Select a day to open the forecast made nearest to it.</p>
-    </figure>
-  </section>
-
-  <main>
-    <!-- 1. Headline result ------------------------------------------------ -->
-    <section class="block" id="headline" aria-labelledby="headline-title">
-      <div class="block__head">
-        <h2 id="headline-title">Along-track error by prediction horizon</h2>
-        <p>
-          How far along its orbit the satellite is from where the prediction put it, for forecasts of up to
-          seven days. Plain SGP4 is always drawn; every other line is SGP4 after subtracting that model's predicted error.
-        </p>
-      </div>
-
-      <div class="controls">
-        <div class="control"><span class="control__label" id="hl-split-label">Evaluated on</span><div class="seg" id="hl-split" role="group" aria-labelledby="hl-split-label"></div></div>
-        <div class="control"><span class="control__label" id="hl-scale-label">Vertical scale</span><div class="seg" id="hl-scale" role="group" aria-labelledby="hl-scale-label"></div></div>
-      </div>
-
-      <p class="finding" id="hl-finding" aria-live="polite"></p>
-
-      <div class="legend" id="hl-legend"></div>
-      <div class="panels" id="hl-panels"></div>
-
-      <div class="control control--wide"><span class="control__label" id="hl-horizon-label">Read values at</span><div class="seg seg--tight" id="hl-horizon" role="group" aria-labelledby="hl-horizon-label"></div></div>
-      <div class="table-wrap" id="hl-table"></div>
-      <p class="caption" id="hl-caption"></p>
-    </section>
-
-    <!-- 2. Uncertainty calibration ---------------------------------------- -->
-    <section class="block" id="calibration" aria-labelledby="calibration-title">
-      <div class="block__head">
-        <h2 id="calibration-title">Does the predicted uncertainty hold?</h2>
-        <p>
-          DragNet gives each prediction a 1σ width. If that width is honest, the true error falls inside the 1σ band
-          about 68% of the time and inside the 2σ band about 95% of the time. Points above the target line are
-          too cautious, points below are overconfident.
-        </p>
-      </div>
-
-      <div class="controls">
-        <div class="control"><span class="control__label" id="cal-split-label">Evaluated on</span><div class="seg" id="cal-split" role="group" aria-labelledby="cal-split-label"></div></div>
-        <div class="control"><span class="control__label" id="cal-mode-label">Conformal adjustment</span><div class="seg" id="cal-mode" role="group" aria-labelledby="cal-mode-label"></div></div>
-      </div>
-
-      <div class="legend" id="cal-legend"></div>
-      <div class="panels" id="cal-panels"></div>
-      <div class="table-wrap" id="cal-table"></div>
-      <p class="caption" id="cal-caption"></p>
-    </section>
-
-    <!-- 3. Case explorer -------------------------------------------------- -->
-    <section class="block" id="explorer" aria-labelledby="explorer-title">
-      <div class="block__head">
-        <h2 id="explorer-title">One forecast at a time</h2>
-        <p>
-          Each forecast starts at an epoch and runs seven days. Scrub through the test period to see what SGP4's
-          error actually did, what DragNet said it would do, and the space weather that drove it.
-        </p>
-      </div>
-
-      <div class="controls">
-        <div class="control"><span class="control__label" id="ex-sat-label">Satellite</span><div class="seg" id="ex-sat" role="group" aria-labelledby="ex-sat-label"></div></div>
-        <div class="control"><span class="control__label" id="ex-featured-label">Jump to</span><div class="chips" id="ex-featured" role="group" aria-labelledby="ex-featured-label"></div></div>
-      </div>
-
-      <div class="scrub">
-        <div class="ribbon ribbon--scrub" id="ex-ribbon" tabindex="0" role="slider" aria-label="Forecast epoch"></div>
-        <div class="scrub__row">
-          <div class="steps">
-            <button type="button" class="btn" id="ex-prev-storm">Previous storm</button>
-            <button type="button" class="btn" id="ex-prev" aria-label="Previous forecast">Previous</button>
-            <button type="button" class="btn" id="ex-next" aria-label="Next forecast">Next</button>
-            <button type="button" class="btn" id="ex-next-storm">Next storm</button>
-          </div>
-          <p class="scrub__where" id="ex-where" aria-live="polite"></p>
-        </div>
-      </div>
-
-      <div class="case">
-        <div class="case__charts">
-          <div class="legend" id="ex-legend"></div>
-          <div class="plot" id="ex-chart" tabindex="0" role="group" aria-label="Seven-day error evolution. Use left and right arrow keys to move between horizons."></div>
-          <div class="plot plot--sw" id="ex-sw" aria-label="Space weather over the same seven days"></div>
-          <label class="check"><input type="checkbox" id="ex-baselines"> <span>Also show what is left after the two baseline corrections</span></label>
-        </div>
-        <aside class="readout" id="ex-readout" aria-live="polite"></aside>
-      </div>
-      <p class="caption" id="ex-caption"></p>
+    <!-- WHAT COMES NEXT --------------------------------------------------- -->
+    <section class="next" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">Next: real orbits.</h2>
+      <p class="next__lede">
+        The space weather on this page is the real record. The orbit errors are simulated, so the method could be
+        built and tested first. Swapping in the real thing takes three steps.
+      </p>
+      <ol class="next__steps">
+        <li><strong>Fetch the forecasts.</strong> A decade of historical published orbits for Swarm and GRACE-FO, from Space-Track.</li>
+        <li><strong>Measure the misses.</strong> Compare each forecast with the satellites' GPS-tracked orbits from ESA and GFZ.</li>
+        <li><strong>Retrain and redraw.</strong> Train DragNet again without touching the test years, then rebuild every chart above.</li>
+      </ol>
     </section>
   </main>
 
-  <footer class="foot" id="foot"></footer>
+  <footer class="foot" id="foot">
+    <p>DragNet: a physics and machine-learning correction to public orbit forecasts. Space-weather record from CelesTrak.</p>
+  </footer>
 
   <!-- Data. sample_data.js is the built-in fixture; dragnet_data.js is the real
        export from the pipeline and may be missing (the app then uses the fixture). -->
@@ -150,9 +218,10 @@
   <script src="js/data.js"></script>      <!-- pure data shaping (no DOM) -->
   <script src="js/charts.js"></script>    <!-- scales, paths, number formatting -->
   <script src="js/ui.js"></script>        <!-- small reusable controls -->
-  <script src="js/headline.js"></script>  <!-- section 1 -->
-  <script src="js/calibration.js"></script><!-- section 2 -->
-  <script src="js/explorer.js"></script>  <!-- section 3 + the Kp ribbon -->
+  <script src="js/headline.js"></script>  <!-- evidence: results -->
+  <script src="js/calibration.js"></script><!-- evidence: uncertainty -->
+  <script src="js/explorer.js"></script>  <!-- evidence: every forecast + the Kp ribbon -->
+  <script src="js/story.js"></script>     <!-- story mode + evidence sentences -->
   <script src="js/main.js"></script>      <!-- picks the data, wires everything up -->
 </body>
 </html>

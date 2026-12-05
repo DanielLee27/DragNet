@@ -122,6 +122,7 @@
 
   function renderHeroRibbon() {
     var holder = document.getElementById("hero-ribbon");
+    if (!holder) return;   // the current page layout has no hero ribbon
     var r = ribbonRange(null);
     drawRibbon(holder, { from: r.from, to: r.to, height: 180, annotatePeak: true });
     document.getElementById("hero-ribbon-caption").textContent =
@@ -184,8 +185,12 @@
     var holder = document.getElementById("ex-featured");
     holder.innerHTML = featured.length ? featured.map(function (c) {
       var on = cur && cur.id === c.id;
-      return '<button type="button" class="chip' + (c.regime === "storm" ? " chip--storm" : "") + (on ? " is-on" : "") + '" aria-pressed="' + !!on + '" data-value="' + esc(c.id) + '">' +
-        esc(c.title || C.dateLabel(c.t0_ms)) + ' <span class="chip__sat">' + esc(U.satellite(data, c.satellite).name) + "</span></button>";
+      // Short label on the button (the bracketed data note is dropped); the full title is its tooltip
+      // and is shown in the panel beside the chart once chosen.
+      var full = c.title || C.dateLabel(c.t0_ms);
+      var short = full.replace(/\s*\([^()]*simulated[^()]*\)\s*$/i, "") || full;
+      return '<button type="button" class="chip' + (c.regime === "storm" ? " chip--storm" : "") + (on ? " is-on" : "") + '" aria-pressed="' + !!on + '" data-value="' + esc(c.id) + '" title="' + esc(full) + '">' +
+        esc(short) + ' <span class="chip__sat">' + esc(U.satellite(data, c.satellite).name) + "</span></button>";
     }).join("") : '<span class="muted">No featured forecasts in this file.</span>';
     Array.prototype.forEach.call(holder.querySelectorAll("button"), function (b) {
       b.addEventListener("click", function () { selectById(b.getAttribute("data-value")); });
@@ -449,16 +454,18 @@
 
     // Hero ribbon: choose a day, land on the nearest forecast in the explorer.
     var hero = document.getElementById("hero-ribbon");
-    hero.addEventListener("click", function (evt) {
-      var idx = D.nearestCaseIndex(currentCases(), ribbonTime(evt, hero));
-      if (idx < 0) return;
-      select(state.sat, idx);
-      var smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      document.getElementById("explorer").scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
-    });
+    if (hero) {
+      hero.addEventListener("click", function (evt) {
+        var idx = D.nearestCaseIndex(currentCases(), ribbonTime(evt, hero));
+        if (idx < 0) return;
+        select(state.sat, idx);
+        var smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        document.getElementById("explorer").scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      });
+      C.onResize(hero, renderHeroRibbon);
+    }
 
     C.onResize(document.getElementById("ex-ribbon"), function () { renderScrubber(); renderChart(); renderWeather(); });
-    C.onResize(hero, renderHeroRibbon);
   }
 
   DN.explorer = { init: init, render: render, renderHeroRibbon: renderHeroRibbon };

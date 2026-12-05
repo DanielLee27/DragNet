@@ -55,10 +55,10 @@
     renderFinding(data, series, horizons, split);
     renderTable(data, series, models, horizons);
 
-    var def = data.meta.storm_definition;
+    // The exact storm definition is listed under Method; here it is said plainly.
     document.getElementById("hl-caption").innerHTML =
-      "Absolute along-track error, in kilometres. " + (def ? esc(def) + ". " : "") +
-      "Storm rows rest on few forecasts, so read them as case studies and check n. " + DN.app.kindTag;
+      "Absolute along-track error, in kilometres. A storm period is a forecast during which Kp reached 5 or more; " +
+      "quiet is everything else. Point at a chart to read another forecast length. " + DN.app.kindTag;
   }
 
   // Legend. The two baselines are checkboxes; SGP4 and DragNet cannot be hidden.
@@ -187,7 +187,8 @@
         ", " + Math.abs(change).toFixed(0) + "% " + (change < 0 ? "lower" : "higher");
       parts.push((regime === "quiet" ? "in quiet periods" : "in storms") + " the median error goes from <strong>" + C.km(a.median) +
         " km</strong> with SGP4 alone to <strong>" + C.km(b.median) + " km</strong> with DragNet" + verdict +
-        (regime === "storm" && a.n != null ? " (only " + a.n + " forecast" + (a.n === 1 ? "" : "s") + ")" : ""));
+        // flag small samples only when they really are small
+        (regime === "storm" && a.n != null && a.n < 100 ? " (only " + a.n + " forecast" + (a.n === 1 ? "" : "s") + ")" : ""));
     });
     var el = document.getElementById("hl-finding");
     if (!parts.length) { el.textContent = split ? "No results at this horizon." : "The data file has no summary table."; return; }

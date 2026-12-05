@@ -28,12 +28,11 @@
 
   // ---- 2. shared state: everything the user can change ----------------------
   var horizons = data.meta.horizons_h;
-  var threeDays = horizons.indexOf(72);
   DN.state = {
     split: "test",                       // test | heldout | val (sections 1 and 2)
     scale: "panel",                      // panel | shared | log (section 1)
     baselines: { mean: false, gbt: false },
-    hIdx: threeDays >= 0 ? threeDays : Math.max(0, horizons.length - 1),   // horizon read out in sections 1 and 2
+    hIdx: Math.max(0, horizons.length - 1),   // forecast length read out in the results and uncertainty charts (starts at the longest)
     calMode: "both",                     // both | raw | adj (section 2)
     sat: null, caseIdx: 0,               // section 3: chosen satellite and forecast
     caseH: null,                         // section 3: horizon index under the pointer (null = last)
@@ -55,19 +54,18 @@
     chip.classList.toggle("provenance--real", !synthetic);
     chip.title = "Loaded from " + (usingExport ? "data/dragnet_data.js" : "data/sample_data.js (dragnet_data.js was not found)");
 
+    // One plain line in the hero; the full note from the data file is in the footer.
     var text;
     if (!usingExport) {
       text = "<strong>These numbers are a built-in sample, not results.</strong> The project's export " +
-        "(<code>data/dragnet_data.js</code>) was not found, so the page is showing an invented fixture with the same layout.";
+        "(<code>data/dragnet_data.js</code>) was not found, so the page shows an invented fixture with the same layout.";
     } else if (synthetic) {
-      text = "<strong>The orbit errors on this page are synthetic.</strong> They are a stand-in built on real space-weather " +
-        "records, used to develop the pipeline until real precise-orbit data is wired in. Read the charts as a demonstration " +
-        "of the method and its evaluation, not as measured performance.";
+      text = "<strong>The space weather is real; the orbit errors are simulated.</strong> They stand in for real precise-orbit data " +
+        "while the pipeline is built, so read every chart as a demonstration of the method, not as measured performance.";
     } else {
       text = "Results are computed against precise orbit data for " + data.meta.satellites.length + " satellites.";
     }
-    if (data.meta.note) text += ' <span class="hero__note">' + esc(data.meta.note) + "</span>";
-    note.innerHTML = text;
+    note.innerHTML = (synthetic ? '<span class="provenance__hatch" aria-hidden="true"></span>' : "") + "<span>" + text + "</span>";
     note.classList.toggle("hero__provenance--real", !synthetic);
 
     // The chip in the rail scrolls up to the full explanation.
@@ -79,17 +77,35 @@
 
   function renderFooter() {
     var m = data.meta, parts = [];
+    if (m.note) parts.push("<p><strong>About the data.</strong> " + esc(m.note) + "</p>");
     var sats = m.satellites.map(function (s) { return esc(s.name) + (s.norad_id ? " (" + esc(s.norad_id) + ")" : "") + (s.role === "heldout" ? ", held out" : ""); });
     if (sats.length) parts.push("<p><strong>Satellites.</strong> " + sats.join("; ") + ".</p>");
+    // A split's end date is exclusive. Whole calendar years are written as years
+    // ("2014 to 2021"); anything else keeps its exact dates.
+    function span(range) {
+      var a = String(range[0]).slice(0, 10), b = String(range[1]).slice(0, 10);
+      if (/-01-01$/.test(a) && /-01-01$/.test(b)) {
+        var y0 = Number(a.slice(0, 4)), y1 = Number(b.slice(0, 4)) - 1;
+        return y0 === y1 ? String(y0) : y0 + " to " + y1;
+      }
+      return esc(a) + " up to " + esc(b);
+    }
     var splits = ["train", "val", "test"].filter(function (k) { return Array.isArray(m.splits[k]); }).map(function (k) {
-      return { train: "training", val: "validation", test: "test" }[k] + " " + esc(String(m.splits[k][0]).slice(0, 10)) + " to " + esc(String(m.splits[k][1]).slice(0, 10));
+      return { train: "training", val: "validation", test: "test" }[k] + " " + span(m.splits[k]);
     });
-    if (splits.length) parts.push("<p><strong>Split by time.</strong> " + splits.join("; ") + ". Rows are never split at random, because consecutive forecasts overlap.</p>");
-    if (m.storm_definition) parts.push("<p><strong>Storm definition.</strong> " + esc(m.storm_definition) + ".</p>");
+    if (splits.length) {
+      var list = splits.join("; ");
+      parts.push("<p><strong>Split by time.</strong> " + list.charAt(0).toUpperCase() + list.slice(1) + ". Rows are never split at random, because consecutive forecasts overlap.</p>");
+    }
+    if (m.storm_definition) {
+      // start each sentence of the definition with a capital letter
+      var def = m.storm_definition.replace(/\.\s*$/, "").replace(/(^|\.\s+)([a-z])/g, function (all, lead, ch) { return lead + ch.toUpperCase(); });
+      parts.push("<p><strong>Storm definition.</strong> " + esc(def) + ".</p>");
+    }
     var gen = D.parseUTC(m.generated_utc);
     parts.push("<p><strong>Data.</strong> " + (synthetic ? "Synthetic" : "Real") + ", from " + (usingExport ? "data/dragnet_data.js" : "the built-in sample fixture") +
       (isFinite(gen) ? ", generated " + esc(C.dateLabel(gen, true)) : "") + ". " + data.cases.length + " forecasts.</p>");
-    document.getElementById("foot").innerHTML = parts.join("");
+    document.getElementById("method-facts").innerHTML = parts.join("");
   }
 
   // ---- 4. go -----------------------------------------------------------------
@@ -101,4 +117,5 @@
   DN.rerender();
   DN.explorer.render();
   DN.explorer.renderHeroRibbon();
+  DN.story.init();
 })();
